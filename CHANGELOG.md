@@ -4,6 +4,10 @@ Notable changes to Onyx4J are documented here. Releases follow semantic versioni
 
 ## [Unreleased]
 
+- Forum channels and posts, including post listing, creation, updates, replies and deletion.
+- Shared channel type resolution and a forward-compatible fallback for unknown channel types.
+- Forum post gateway event names and HTTP fixture regression coverage.
+
 - Automated GitHub releases and optional Maven publishing.
 - Release artifact and license verification.
 - Repository contribution and security policies.

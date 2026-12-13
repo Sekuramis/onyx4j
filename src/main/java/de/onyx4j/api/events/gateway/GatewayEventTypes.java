@@ -33,6 +33,9 @@ public final class GatewayEventTypes {
 	public static final String ROLE_DELETED = "role.deleted";
 	public static final String APP_INSTALLED = "app.installed";
 	public static final String APP_UNINSTALLED = "app.uninstalled";
+	public static final String POST_CREATED = "post.created";
+	public static final String POST_UPDATED = "post.updated";
+	public static final String POST_DELETED = "post.deleted";
 	public static final String PING = "ping";
 
 	private GatewayEventTypes() {
