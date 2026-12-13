@@ -132,6 +132,7 @@ public final class OnyxClient implements AutoCloseable
 
 		this.gateway = new OnyxGateway(baseUrl, token, this::handleReady, this::handleGatewayEvent,
 				this::handleInteraction, this::handleDisconnect, this::handleError, gatewayStatus);
+		this.gateway.setResumedHandler(this::handleResumed);
 		this.gatewayEventBus = new GatewayEventBus(this::handleError);
 		this.eventBus = new EventBus(this::handleError);
 	}
@@ -199,6 +200,25 @@ public final class OnyxClient implements AutoCloseable
 
 		if (reconnect)
 			dispatch(listener -> listener.onReconnect(event));
+	}
+
+	private void handleResumed(JsonObject payload)
+	{
+		de.onyx4j.api.events.ResumedEvent event = new de.onyx4j.api.events.ResumedEvent(this, payload);
+		synchronized (lifecycleLock) {
+			if (shuttingDown) return;
+			if (event.isLost()) {
+				entityCache.clear();
+				voiceStateCache.clear();
+			}
+		}
+		eventBus.publish(event);
+		dispatch(listener -> listener.onResumed(event));
+	}
+
+	void configureGatewayEvents(List<String> events)
+	{
+		gateway.setEvents(events);
 	}
 
 	private void handleGatewayEvent(JsonObject payload)

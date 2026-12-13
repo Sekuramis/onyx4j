@@ -35,6 +35,7 @@ public final class OnyxClientBuilder
 	private RestOptions restOptions = RestOptions.defaults();
 	private ServerTaskOptions serverTaskOptions = ServerTaskOptions.defaults();
 	private EventFilter eventFilter = EventFilter.all();
+	private List<String> gatewayEvents = List.of();
 	private Presence presence;
 
 	private final List<OnyxListenerAdapter> listeners = new ArrayList<>();
@@ -81,6 +82,7 @@ public final class OnyxClientBuilder
 		);
 		try {
 		client.setEventFilter(eventFilter);
+		client.configureGatewayEvents(gatewayEvents);
 		client.configurePresence(presence);
 
 		client.getCommandRegistry()
@@ -116,6 +118,15 @@ public final class OnyxClientBuilder
 	public OnyxClientBuilder setEventFilter(EventFilter filter)
 	{
 		eventFilter = Objects.requireNonNull(filter, "filter");
+		return this;
+	}
+
+	public OnyxClientBuilder setGatewayEvents(String... events)
+	{
+		List<String> values = List.of(events);
+		if (values.stream().anyMatch(String::isBlank))
+			throw new IllegalArgumentException("Event types must not be blank");
+		this.gatewayEvents = values;
 		return this;
 	}
 
