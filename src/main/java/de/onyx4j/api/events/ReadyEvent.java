@@ -37,6 +37,15 @@ public final class ReadyEvent {
         return reconnect;
     }
 
+    public String getSessionId() {
+        return de.onyx4j.api.internal.EntityJson.string(data, "session_id");
+    }
+
+    public Long getSequence() {
+        var value = data.get("seq");
+        return value == null || value.isJsonNull() ? null : value.getAsLong();
+    }
+
     public JsonObject getData() {
         return data.deepCopy();
     }

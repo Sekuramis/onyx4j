@@ -11,7 +11,7 @@ import io.socket.engineio.client.transports.WebSocket;
 
 
 import java.net.URI;
-import java.util.Map;
+import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
@@ -38,6 +38,8 @@ public final class OnyxGateway {
     private final Consumer<Throwable> errorHandler;
 
     private final GatewayStatus status;
+    private final GatewaySession session;
+    private volatile Consumer<JsonObject> resumedHandler = ignored -> {};
     private volatile Socket socket;
     private ScheduledExecutorService reconnectExecutor;
     private ScheduledFuture<?> reconnectTask;
@@ -69,11 +71,22 @@ public final class OnyxGateway {
         this.status = java.util.Objects.requireNonNull(status, "status");
         this.baseUrl = baseUrl;
         this.token = token;
+        this.session = new GatewaySession(token);
         this.readyHandler = readyHandler;
         this.eventHandler = eventHandler;
         this.interactionHandler = interactionHandler;
         this.disconnectHandler = disconnectHandler;
         this.errorHandler = errorHandler;
+    }
+
+    public synchronized void setEvents(List<String> events) {
+        if (socket != null) throw new IllegalStateException("Gateway events must be configured before connecting");
+        session.setEvents(events);
+    }
+
+    public synchronized void setResumedHandler(Consumer<JsonObject> handler) {
+        if (socket != null) throw new IllegalStateException("Resume handler must be configured before connecting");
+        resumedHandler = java.util.Objects.requireNonNull(handler);
     }
 
     public synchronized void connect() {
@@ -83,7 +96,7 @@ public final class OnyxGateway {
 
         IO.Options options = IO.Options.builder()
                 .setForceNew(true)
-                .setAuth(Map.of("token", token))
+                .setAuth(session.auth())
                 .setPath("/socket.io")
                 .setTransports(new String[]{WebSocket.NAME})
                 .setUpgrade(false)
@@ -117,12 +130,24 @@ public final class OnyxGateway {
         current.on("ready", args -> {
             if (socket == current) {
                 resetReconnect(current);
-                handleJson(args, readyHandler);
+                handleJson(args, payload -> {
+                    session.ready(payload);
+                    readyHandler.accept(payload);
+                });
             }
         });
 
         current.on("event", args -> {
-            if (socket == current) handleJson(args, eventHandler);
+            if (socket == current) handleJson(args, payload -> {
+                if (session.acceptEvent(payload)) eventHandler.accept(payload);
+            });
+        });
+
+        current.on("resumed", args -> {
+            if (socket == current) handleJson(args, payload -> {
+                session.resumed(payload);
+                resumedHandler.accept(payload);
+            });
         });
 
         current.on("interaction:create", args -> {
@@ -212,6 +237,7 @@ public final class OnyxGateway {
         if (reconnectExecutor != null) reconnectExecutor.shutdownNow();
         reconnectExecutor = null;
         reconnectFailures = 0;
+        session.reset();
         if (current != null) {
             current.io().reconnection(false);
             current.disconnect();

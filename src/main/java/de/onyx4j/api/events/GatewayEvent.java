@@ -43,6 +43,15 @@ public class GatewayEvent {
         return string(payload, "channel_id");
     }
 
+    public Long getSequence() {
+        JsonElement element = payload.get("seq");
+        return element == null || element.isJsonNull() ? null : element.getAsLong();
+    }
+
+    public String getActorId() {
+        return string(payload, "actor_id");
+    }
+
     public long getCreatedAt() {
         JsonElement element = payload.get("created_at");
 
