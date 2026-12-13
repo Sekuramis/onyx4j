@@ -23,7 +23,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicLong;
+import com.google.gson.JsonObject;
 import java.util.concurrent.atomic.LongAdder;
 /**
  * © Copyright 23.11.2026 - 16:51 – Urheberrechtshinweis
@@ -41,7 +41,7 @@ public final class OnyxRestClient implements AutoCloseable {
 
     private static final long MAX_RETRY_DELAY = 60_000;
     private final RestOptions options;
-    private final AtomicLong blockedUntil = new AtomicLong();
+    private final RateLimitTracker rateLimits = new RateLimitTracker();
     private final LongAdder requests = new LongAdder();
     private final LongAdder attempts = new LongAdder();
     private final LongAdder successful = new LongAdder();
@@ -154,7 +154,7 @@ public final class OnyxRestClient implements AutoCloseable {
     private CompletableFuture<JsonElement> execute(String method, String path, HttpRequest.BodyPublisher body,
             String contentType, Duration timeout, boolean retryable, int attempt) {
         if (closed) return CompletableFuture.failedFuture(new IllegalStateException("REST client is closed"));
-        long wait = blockedUntil.get() - System.currentTimeMillis();
+        long wait = rateLimits.acquire(method, path, System.currentTimeMillis());
         if (wait > 0) {
             if (wait > MAX_RETRY_DELAY || (path.startsWith("/interactions/") && wait > 1000)) {
                 return CompletableFuture.failedFuture(new OnyxApiException(429, method, path, null));
@@ -187,12 +187,11 @@ public final class OnyxRestClient implements AutoCloseable {
 
                     int status = response.statusCode();
 
+                    long delay = status == 429 ? retryAfter(response) : 0;
+                    rateLimits.observe(method, path, response, delay, System.currentTimeMillis());
+
                     if (status == 429) {
                         rateLimited.increment();
-                        long delay = retryAfter(response);
-                        long now = System.currentTimeMillis();
-                        long safeDelay = Math.min(delay, Long.MAX_VALUE - now - 50);
-                        blockedUntil.accumulateAndGet(now + safeDelay + 50, Math::max);
                         if (retryable && attempt < options.maxRetries() && delay <= MAX_RETRY_DELAY
                                 && !path.startsWith("/interactions/")) {
                             return retryLater(method, path, body, contentType, timeout, retryable, attempt, delay + 50);
@@ -242,13 +241,19 @@ public final class OnyxRestClient implements AutoCloseable {
     private static long retryAfter(HttpResponse<?> response) {
         String header = response.headers().firstValue("Retry-After").orElse(null);
         if (header == null || header.isBlank()) {
+            try {
+                JsonObject body = JsonParser.parseString(String.valueOf(response.body())).getAsJsonObject();
+                double seconds = body.get("retry_after").getAsDouble();
+                if (Double.isFinite(seconds) && seconds >= 0)
+                    return (long) Math.ceil(seconds * 1000);
+            } catch (RuntimeException ignored) {}
             return 1000;
         }
 
         try {
             double seconds = Double.parseDouble(header);
             if (!Double.isFinite(seconds) || seconds < 0) return 1000;
-            return (long) (seconds * 1000);
+            return (long) Math.ceil(seconds * 1000);
         } catch (NumberFormatException ignored) {
             try {
                 long date = ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME)
@@ -279,7 +284,19 @@ public final class OnyxRestClient implements AutoCloseable {
     }
 
     public long getRateLimitRemainingMillis() {
-        return Math.max(0, blockedUntil.get() - System.currentTimeMillis());
+        return rateLimits.maximumWait(System.currentTimeMillis());
+    }
+
+    public long getRateLimitRemainingMillis(String method, String path) {
+        return rateLimits.waitMillis(method.toUpperCase(java.util.Locale.ROOT), path, System.currentTimeMillis());
+    }
+
+    public java.util.Optional<RateLimitSnapshot> getRateLimit() {
+        return rateLimits.latest();
+    }
+
+    public void associateServerResource(String resourceType, String resourceId, String serverId) {
+        rateLimits.associate(resourceType, resourceId, serverId);
     }
 
     public CompletableFuture<JsonElement> get(String path) {
