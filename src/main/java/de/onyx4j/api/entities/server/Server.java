@@ -77,13 +77,11 @@ public final class Server
 					for (JsonElement entry : EntityJson.requireArray(result))
 					{
 						JsonObject channel = EntityJson.requireObject(entry);
-						String type = EntityJson.string(channel, "type");
-						switch (type)
-						{
-						case "text" -> resultChannels.add(new TextChannel(client, channel));
-						case "voice" -> resultChannels.add(new VoiceChannel(client, channel));
-						default -> throw new IllegalStateException("Unknown Onyx channel type: " + type);
+						if (!channel.has("server_id") || channel.get("server_id").isJsonNull()) {
+							channel = channel.deepCopy();
+							channel.addProperty("server_id", getId());
 						}
+						resultChannels.add(de.onyx4j.api.entities.channel.ChannelFactory.fromJson(client, channel));
 					}
 					return List.copyOf(resultChannels);
 				}));

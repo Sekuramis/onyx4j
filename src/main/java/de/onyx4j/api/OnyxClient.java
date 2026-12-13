@@ -699,12 +699,7 @@ public final class OnyxClient implements AutoCloseable
 		return new RestAction<>(() -> rest.get("/channels/" + EntityJson.encode(channelId)).thenApply(response ->
 		{
 			JsonObject data = EntityJson.requireObject(response);
-			String type = EntityJson.string(data, "type");
-			if ("text".equals(type))
-				return new TextChannel(this, data);
-			if ("voice".equals(type))
-				return new VoiceChannel(this, data);
-			throw new IllegalStateException("Unknown Onyx channel type: " + type);
+			return de.onyx4j.api.entities.channel.ChannelFactory.fromJson(this, data);
 		}));
 	}
 
